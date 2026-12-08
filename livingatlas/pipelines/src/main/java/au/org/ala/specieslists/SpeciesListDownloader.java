@@ -3,6 +3,7 @@ package au.org.ala.specieslists;
 import au.com.bytecode.opencsv.CSVReader;
 import au.org.ala.kvs.ALAPipelinesConfig;
 import au.org.ala.kvs.ALAPipelinesConfigFactory;
+import au.org.ala.kvs.ConservationListConfig;
 import au.org.ala.kvs.client.retrofit.SyncCall;
 import au.org.ala.pipelines.options.SpeciesLevelPipelineOptions;
 import au.org.ala.pipelines.util.VersionInfo;
@@ -12,8 +13,17 @@ import au.org.ala.utils.WsUtils;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.ResponseBody;
 import org.apache.avro.file.DataFileWriter;
@@ -98,9 +108,25 @@ public class SpeciesListDownloader {
     // get authoritative list of lists
     Call<ListSearchResponse> call = service.getAuthoritativeLists();
     ListSearchResponse listsResponse = SyncCall.syncCall(call);
+    List<SpeciesList> lists = new ArrayList<>(listsResponse.getLists());
+
+    // lists configured for a conservation_<field> Solr field are used even if not authoritative
+    Map<String, ConservationListConfig> conservationLists = new HashMap<>();
+    ConservationListConfig.solrFieldByListId(config.getConservationLists()); // validates
+    for (ConservationListConfig c : config.getConservationLists()) {
+      conservationLists.put(c.getListId().trim(), c);
+    }
+    Set<String> listIds =
+        lists.stream().map(SpeciesList::getDataResourceUid).collect(Collectors.toSet());
+    for (String listId : conservationLists.keySet()) {
+      if (!listIds.contains(listId)) {
+        log.info("Conservation list {} is not authoritative, fetching it explicitly", listId);
+        lists.add(SyncCall.syncCall(service.getList(listId)));
+      }
+    }
 
     // download individual lists
-    log.info("Number of species lists {}", listsResponse.getLists().size());
+    log.info("Number of species lists {}", lists.size());
 
     log.info("Writing output to {}", outputPath);
 
@@ -112,13 +138,13 @@ public class SpeciesListDownloader {
       dataFileWriter.create(SpeciesListRecord.getClassSchema(), output);
 
       int counter = 0;
-      for (SpeciesList list : listsResponse.getLists()) {
+      for (SpeciesList list : lists) {
 
         counter++;
         log.info(
             "Downloading list {} of {} - {} -  {}",
             counter,
-            listsResponse.getLists().size(),
+            lists.size(),
             list.getDataResourceUid(),
             list.getListName());
         ResponseBody responseBody =
@@ -130,8 +156,6 @@ public class SpeciesListDownloader {
 
           List<String> columnHeaders = Arrays.asList(csvReader.readNext());
           int guidIdx = columnHeaders.indexOf("guid");
-          int statusIdx = columnHeaders.indexOf("status");
-          int sourceStatusIdx = columnHeaders.indexOf("sourceStatus");
 
           String region = null;
 
@@ -153,34 +177,35 @@ public class SpeciesListDownloader {
           }
 
           if (guidIdx > 0) {
-            String[] currentLine = csvReader.readNext();
-            int taxaRead = 0;
-
-            // build up the map
-            while (currentLine != null && currentLine.length == columnHeaders.size()) {
-              String taxonID = currentLine[guidIdx];
-
-              if (taxonID.length() > 0) {
-
-                String status = statusIdx > 0 ? currentLine[statusIdx] : null;
-                String sourceStatus = sourceStatusIdx > 0 ? currentLine[sourceStatusIdx] : null;
-
-                SpeciesListRecord speciesListRecord =
-                    SpeciesListRecord.newBuilder()
-                        .setTaxonID(taxonID)
-                        .setSpeciesListID(list.getDataResourceUid())
-                        .setStatus(status)
-                        .setRegion(region)
-                        .setIsInvasive(list.isInvasive())
-                        .setIsThreatened(list.isThreatened())
-                        .setSourceStatus(sourceStatus)
-                        .build();
-                dataFileWriter.append(speciesListRecord);
-                taxaRead++;
-              }
-              currentLine = csvReader.readNext();
+            ConservationListConfig conservationList =
+                conservationLists.get(list.getDataResourceUid());
+            // a configured list uses its own columns; other lists keep the defaults
+            String yearColumn =
+                conservationList != null ? conservationList.getYearColumn() : DEFAULT_YEAR_COLUMN;
+            String statusColumn =
+                conservationList != null
+                    ? conservationList.statusColumnOrDefault()
+                    : ConservationListConfig.DEFAULT_STATUS_COLUMN;
+            if (conservationList != null && !columnHeaders.contains(statusColumn)) {
+              log.warn(
+                  "Conservation list {} has no {} column, no statuses will be indexed",
+                  list.getDataResourceUid(),
+                  statusColumn);
             }
-            log.info("List " + list.getDataResourceUid() + " has " + taxaRead + " taxa");
+            if (conservationList != null
+                && yearColumn != null
+                && !columnHeaders.contains(yearColumn)) {
+              log.warn(
+                  "Conservation list {} has no {} column, all statuses will be kept",
+                  list.getDataResourceUid(),
+                  yearColumn);
+            }
+            Collection<SpeciesListRecord> records =
+                readLatestRecords(csvReader, columnHeaders, list, region, yearColumn, statusColumn);
+            for (SpeciesListRecord speciesListRecord : records) {
+              dataFileWriter.append(speciesListRecord);
+            }
+            log.info("List {} gives {} taxon statuses", list.getDataResourceUid(), records.size());
           } else {
             log.warn(
                 "List {} - {} does not supply a GUID column - hence this list will not be used",
@@ -192,4 +217,98 @@ public class SpeciesListDownloader {
     }
     log.info("Finished. Output written to {}", outputPath);
   }
+
+  /** The year column used for lists that are not configured as conservation lists. */
+  static final String DEFAULT_YEAR_COLUMN = "eventDate";
+
+  /**
+   * Reads the item rows of one list (the header has already been read) and returns its records. A
+   * list can hold several rows for the same taxon: one per assessment year, or several names
+   * matched to the same taxon. Only the rows of the most recent year in yearColumn are kept (rows
+   * without a year lose to rows with one); of those, every distinct status is kept, so a taxon can
+   * get more than one record. Downstream steps group records by taxon without a defined order, so
+   * the choice of year has to be made here.
+   *
+   * @param yearColumn the column with the assessment year, or null to keep every status
+   * @param statusColumn the column with the status
+   */
+  static Collection<SpeciesListRecord> readLatestRecords(
+      CSVReader csvReader,
+      List<String> columnHeaders,
+      SpeciesList list,
+      String region,
+      String yearColumn,
+      String statusColumn)
+      throws IOException {
+
+    int guidIdx = columnHeaders.indexOf("guid");
+    int statusIdx = columnHeaders.indexOf(statusColumn);
+    int sourceStatusIdx = columnHeaders.indexOf("sourceStatus");
+    int yearIdx = yearColumn != null ? columnHeaders.indexOf(yearColumn) : -1;
+
+    // taxon -> (status|sourceStatus -> record), for the rows of the kept year only
+    Map<String, Map<String, SpeciesListRecord>> recordsByTaxon = new LinkedHashMap<>();
+    Map<String, Integer> yearByTaxon = new HashMap<>();
+    int rowsRead = 0;
+
+    String[] currentLine = csvReader.readNext();
+    while (currentLine != null && currentLine.length == columnHeaders.size()) {
+      String taxonID = currentLine[guidIdx];
+
+      if (taxonID.length() > 0) {
+        rowsRead++;
+        int year = yearIdx >= 0 ? parseYear(currentLine[yearIdx]) : -1;
+        Integer keptYear = yearByTaxon.get(taxonID);
+
+        if (keptYear == null || year > keptYear) {
+          recordsByTaxon.put(taxonID, new LinkedHashMap<>());
+          yearByTaxon.put(taxonID, year);
+        }
+        if (keptYear == null || year >= keptYear) {
+          String status = statusIdx >= 0 ? currentLine[statusIdx] : null;
+          String sourceStatus = sourceStatusIdx >= 0 ? currentLine[sourceStatusIdx] : null;
+
+          recordsByTaxon
+              .get(taxonID)
+              .putIfAbsent(
+                  status + "|" + sourceStatus,
+                  SpeciesListRecord.newBuilder()
+                      .setTaxonID(taxonID)
+                      .setSpeciesListID(list.getDataResourceUid())
+                      .setStatus(status)
+                      .setRegion(region)
+                      .setIsInvasive(list.isInvasive())
+                      .setIsThreatened(list.isThreatened())
+                      .setSourceStatus(sourceStatus)
+                      .build());
+        }
+      }
+      currentLine = csvReader.readNext();
+    }
+
+    List<SpeciesListRecord> records = new ArrayList<>();
+    recordsByTaxon.values().forEach(r -> records.addAll(r.values()));
+
+    if (rowsRead > records.size()) {
+      log.info(
+          "List {} has {} rows for {} taxa; kept {} distinct statuses (year column: {})",
+          list.getDataResourceUid(),
+          rowsRead,
+          recordsByTaxon.size(),
+          records.size(),
+          yearIdx >= 0 ? yearColumn : "none");
+    }
+    return records;
+  }
+
+  /** The leading 4-digit year of a date such as 2016, 2016-05 or 2016-05-01, or -1 if none. */
+  static int parseYear(String date) {
+    if (date == null) {
+      return -1;
+    }
+    Matcher m = LEADING_YEAR.matcher(date);
+    return m.find() ? Integer.parseInt(m.group(1)) : -1;
+  }
+
+  private static final Pattern LEADING_YEAR = Pattern.compile("^\\s*(\\d{4})");
 }

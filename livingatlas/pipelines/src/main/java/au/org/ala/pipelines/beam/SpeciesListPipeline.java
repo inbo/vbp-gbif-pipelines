@@ -9,6 +9,7 @@ import au.org.ala.pipelines.util.VersionInfo;
 import au.org.ala.specieslists.SpeciesListDownloader;
 import au.org.ala.utils.CombinedYamlConfiguration;
 import java.io.IOException;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.avro.file.CodecFactory;
@@ -149,6 +150,7 @@ public class SpeciesListPipeline {
 
     final boolean includeConservationStatus = options.getIncludeConservationStatus();
     final boolean includeInvasiveStatus = options.getIncludeInvasiveStatus();
+    final Set<String> conservationListIds = SpeciesListUtils.conservationListIds(options);
 
     // join collections
     return result.apply(
@@ -167,7 +169,10 @@ public class SpeciesListPipeline {
                 if (speciesLists != null) {
                   TaxonProfile.Builder builder =
                       SpeciesListUtils.createTaxonProfileBuilder(
-                          speciesLists, includeConservationStatus, includeInvasiveStatus);
+                          speciesLists,
+                          includeConservationStatus,
+                          includeInvasiveStatus,
+                          conservationListIds);
                   // output a link to each occurrence record we've matched by taxonID
                   for (String occurrenceID : occurrenceIDs) {
                     builder.setId(occurrenceID);

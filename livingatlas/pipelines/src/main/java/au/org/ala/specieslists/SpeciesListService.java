@@ -10,6 +10,9 @@ public interface SpeciesListService {
   @GET("ws/speciesList?isAuthoritative=eq:true&max=1000")
   Call<ListSearchResponse> getAuthoritativeLists();
 
+  @GET("ws/speciesList/{dataResourceUid}")
+  Call<SpeciesList> getList(@Path("dataResourceUid") String dataResourceUid);
+
   @GET("speciesListItem/downloadList/{dataResourceUid}?fetch=%7BkvpValues%3Dselect%7")
   Call<ResponseBody> downloadList(@Path("dataResourceUid") String dataResourceUid);
 }

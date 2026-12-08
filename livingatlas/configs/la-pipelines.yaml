@@ -59,6 +59,17 @@ imageService:
 speciesListService:
   wsUrl: https://lists.ala.org.au
   timeoutSec: 70
+# Species lists whose status column is indexed into a multi-valued Solr field conservation_<field>
+# (or conservation_<listId> without a field), for every record of a listed taxon. The list's flags
+# and region are ignored. With a yearColumn, only the statuses of a taxon's most recent year are
+# kept. statusColumn defaults to "status".
+#conservationLists:
+#  - listId: dr552
+#    field: redlist_flanders
+#    yearColumn: eventDate
+#  - listId: dr574
+#    field: iucn
+#    yearColumn: yearPublished
 samplingService:
   wsUrl: https://sampling.ala.org.au/sampling-service/
   timeoutSec: 70

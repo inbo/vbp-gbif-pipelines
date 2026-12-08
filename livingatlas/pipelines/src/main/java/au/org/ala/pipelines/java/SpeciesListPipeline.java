@@ -14,6 +14,7 @@ import java.io.OutputStream;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -128,6 +129,8 @@ public class SpeciesListPipeline {
               ALATaxonRecord.class,
               pathFn.apply(ALATaxonomyTransform.builder().create().getBaseName()));
 
+      Set<String> conservationListIds = SpeciesListUtils.conservationListIds(options);
+
       // join by taxonID
       List<TaxonProfile> profiles =
           alaTaxonRecords.stream()
@@ -137,7 +140,8 @@ public class SpeciesListPipeline {
                           alaTaxonRecord,
                           speciesListMap,
                           options.getIncludeConservationStatus(),
-                          options.getIncludeInvasiveStatus()))
+                          options.getIncludeInvasiveStatus(),
+                          conservationListIds))
               .collect(Collectors.toList());
 
       return profiles.stream()
@@ -152,7 +156,8 @@ public class SpeciesListPipeline {
       ALATaxonRecord alaTaxonRecord,
       Map<String, List<SpeciesListRecord>> speciesListMap,
       boolean includeConservationStatus,
-      boolean includeInvasiveStatus) {
+      boolean includeInvasiveStatus,
+      Set<String> conservationListIds) {
 
     Iterable<SpeciesListRecord> speciesLists =
         speciesListMap.get(alaTaxonRecord.getTaxonConceptID());
@@ -160,7 +165,7 @@ public class SpeciesListPipeline {
     if (speciesLists != null) {
       TaxonProfile.Builder builder =
           SpeciesListUtils.createTaxonProfileBuilder(
-              speciesLists, includeConservationStatus, includeInvasiveStatus);
+              speciesLists, includeConservationStatus, includeInvasiveStatus, conservationListIds);
       builder.setId(alaTaxonRecord.getId());
       return builder.build();
     } else {

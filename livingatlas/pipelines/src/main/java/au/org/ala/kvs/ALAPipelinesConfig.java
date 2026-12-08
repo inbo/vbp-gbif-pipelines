@@ -2,6 +2,8 @@ package au.org.ala.kvs;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
 import lombok.Data;
 import org.gbif.pipelines.core.config.model.PipelinesConfig;
 import org.gbif.pipelines.core.config.model.SamplingConfig;
@@ -27,7 +29,11 @@ public class ALAPipelinesConfig implements Serializable {
   public WsConfig imageService;
   public SamplingConfig samplingService;
 
+  /** Species lists whose statuses are indexed into conservation_&lt;field&gt; Solr fields. */
+  public List<ConservationListConfig> conservationLists;
+
   public ALAPipelinesConfig() {
+    conservationLists = new ArrayList<>();
     gbifConfig = new PipelinesConfig();
     locationInfoConfig = new LocationInfoConfig();
     collectory = new WsConfig();

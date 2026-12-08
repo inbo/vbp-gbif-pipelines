@@ -96,6 +96,9 @@ public class IndexRecordTransform implements Serializable, IndexFields {
 
   Long lastLoadProcessed;
 
+  /** Configured conservation list id -> Solr field its statuses are indexed into. */
+  Map<String, String> conservationFields = new HashMap<>();
+
   static Set<String> interpretedFields;
 
   static {
@@ -143,6 +146,12 @@ public class IndexRecordTransform implements Serializable, IndexFields {
     return t;
   }
 
+  /** Index the statuses of these lists (list id -> Solr field), see ConservationListConfig. */
+  public IndexRecordTransform withConservationFields(Map<String, String> conservationFields) {
+    this.conservationFields = new HashMap<>(conservationFields);
+    return this;
+  }
+
   /**
    * Create a IndexRecord using the supplied records.
    *
@@ -167,6 +176,54 @@ public class IndexRecordTransform implements Serializable, IndexFields {
       TemporalRecord etr,
       Long lastLoadDate,
       Long lastProcessedDate) {
+    return createIndexRecord(
+        br,
+        tr,
+        lr,
+        txr,
+        atxr,
+        er,
+        aar,
+        ur,
+        isr,
+        tpr,
+        sr,
+        mr,
+        ecr,
+        elr,
+        etr,
+        lastLoadDate,
+        lastProcessedDate,
+        Collections.emptyMap());
+  }
+
+  /**
+   * Create a IndexRecord using the supplied records, indexing the statuses of the configured
+   * conservation lists.
+   *
+   * @param conservationFields configured conservation list id -> Solr field
+   * @return IndexRecord
+   */
+  @NotNull
+  public static IndexRecord createIndexRecord(
+      BasicRecord br,
+      TemporalRecord tr,
+      LocationRecord lr,
+      TaxonRecord txr,
+      ALATaxonRecord atxr,
+      ExtendedRecord er,
+      ALAAttributionRecord aar,
+      ALAUUIDRecord ur,
+      ImageRecord isr,
+      TaxonProfile tpr,
+      ALASensitivityRecord sr,
+      MultimediaRecord mr,
+      EventCoreRecord ecr,
+      LocationRecord elr,
+      TemporalRecord etr,
+      Long lastLoadDate,
+      Long lastProcessedDate,
+      Map<String, String> conservationFields) {
 
     Set<String> skipKeys = new HashSet<>();
     skipKeys.add("id");
@@ -316,6 +373,7 @@ public class IndexRecordTransform implements Serializable, IndexFields {
 
     // add species lists
     addSpeciesListInfo(lr, tpr, indexRecord);
+    addConservationListStatuses(tpr, conservationFields, indexRecord);
 
     List<String> temporalIssues = tr.getIssues().getIssueList();
     List<String> taxonomicIssues = atxr.getIssues().getIssueList();
@@ -899,6 +957,28 @@ public class IndexRecordTransform implements Serializable, IndexFields {
         .build();
   }
 
+  /**
+   * Indexes the statuses of the configured conservation lists, each into its own multi-valued
+   * field, whatever the list's region or the record's location.
+   */
+  static void addConservationListStatuses(
+      TaxonProfile tpr, Map<String, String> conservationFields, IndexRecord.Builder indexRecord) {
+
+    if (tpr == null || conservationFields == null || conservationFields.isEmpty()) {
+      return;
+    }
+    for (ConservationStatus conservationStatus : tpr.getConservationStatuses()) {
+      String field = conservationFields.get(conservationStatus.getSpeciesListID());
+      if (field != null && isNotBlank(conservationStatus.getStatus())) {
+        List<String> values =
+            indexRecord.getMultiValues().computeIfAbsent(field, k -> new ArrayList<>());
+        if (!values.contains(conservationStatus.getStatus())) {
+          values.add(conservationStatus.getStatus());
+        }
+      }
+    }
+  }
+
   private static void addSpeciesListInfo(
       LocationRecord lr, TaxonProfile tpr, IndexRecord.Builder indexRecord) {
 
@@ -1062,7 +1142,8 @@ public class IndexRecordTransform implements Serializable, IndexFields {
                         elr,
                         etr,
                         lastLoadDate,
-                        lastLoadProcessed);
+                        lastLoadProcessed,
+                        conservationFields);
                 c.output(doc);
                 counter.inc();
               } else {

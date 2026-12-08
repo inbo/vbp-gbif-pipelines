@@ -4,6 +4,7 @@ import static org.gbif.pipelines.common.PipelinesVariables.Pipeline.ALL_AVRO;
 
 import au.org.ala.pipelines.options.IndexingPipelineOptions;
 import au.org.ala.pipelines.transforms.*;
+import au.org.ala.pipelines.util.SpeciesListUtils;
 import au.org.ala.pipelines.util.VersionInfo;
 import au.org.ala.utils.ALAFsUtils;
 import au.org.ala.utils.CombinedYamlConfiguration;
@@ -259,6 +260,10 @@ public class IndexRecordPipeline {
             options.getDatasetId(),
             lastLoadedDate,
             lastProcessedDate);
+    if (options.getIncludeSpeciesLists()) {
+      indexRecordTransform.withConservationFields(
+          SpeciesListUtils.conservationSolrFieldByListId(options));
+    }
 
     log.info("Adding step 3: Converting into a json object");
     ParDo.SingleOutput<KV<String, CoGbkResult>, IndexRecord> alaSolrDoFn =

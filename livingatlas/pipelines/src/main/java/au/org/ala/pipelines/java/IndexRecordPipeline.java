@@ -9,6 +9,7 @@ import au.org.ala.pipelines.transforms.ALAAttributionTransform;
 import au.org.ala.pipelines.transforms.ALASensitiveDataRecordTransform;
 import au.org.ala.pipelines.transforms.ALATaxonomyTransform;
 import au.org.ala.pipelines.transforms.IndexRecordTransform;
+import au.org.ala.pipelines.util.SpeciesListUtils;
 import au.org.ala.pipelines.util.VersionInfo;
 import au.org.ala.utils.ALAFsUtils;
 import au.org.ala.utils.ArchiveUtils;
@@ -376,6 +377,11 @@ public class IndexRecordPipeline {
 
     log.info("Joining avro files...");
     // Join all records, convert into string json and IndexRequest for ES
+    Map<String, String> conservationFields =
+        options.getIncludeSpeciesLists()
+            ? SpeciesListUtils.conservationSolrFieldByListId(options)
+            : Collections.emptyMap();
+
     Function<BasicRecord, IndexRecord> indexRequestFn =
         br -> {
           String k = br.getId();
@@ -423,7 +429,8 @@ public class IndexRecordPipeline {
               elr,
               etr,
               lastLoadedDate,
-              lastProcessedDate);
+              lastProcessedDate,
+              conservationFields);
         };
 
     List<IndexRecord> indexRecords =
