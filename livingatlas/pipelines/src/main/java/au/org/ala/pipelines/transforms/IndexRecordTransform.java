@@ -7,6 +7,7 @@ import static org.gbif.pipelines.common.PipelinesVariables.Metrics.AVRO_TO_JSON_
 
 import au.org.ala.pipelines.common.SolrFieldSchema;
 import au.org.ala.pipelines.interpreters.SensitiveDataInterpreter;
+import au.org.ala.pipelines.util.SpeciesListUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableSet;
 import java.io.Serializable;
@@ -96,6 +97,8 @@ public class IndexRecordTransform implements Serializable, IndexFields {
 
   Long lastLoadProcessed;
 
+  Map<String, Integer> conservationStatusListPriorities;
+
   static Set<String> interpretedFields;
 
   static {
@@ -120,7 +123,8 @@ public class IndexRecordTransform implements Serializable, IndexFields {
       TupleTag<TemporalRecord> eventTemporalTag,
       String datasetID,
       Long lastLoadDate,
-      Long lastLoadProcessed) {
+      Long lastLoadProcessed,
+      String conservationStatusListPriority) {
     IndexRecordTransform t = new IndexRecordTransform();
     t.erTag = erTag;
     t.brTag = brTag;
@@ -140,6 +144,8 @@ public class IndexRecordTransform implements Serializable, IndexFields {
     t.datasetID = datasetID;
     t.lastLoadDate = lastLoadDate;
     t.lastLoadProcessed = lastLoadProcessed;
+    t.conservationStatusListPriorities =
+        SpeciesListUtils.parseConservationStatusListPriorities(conservationStatusListPriority);
     return t;
   }
 
@@ -943,6 +949,26 @@ public class IndexRecordTransform implements Serializable, IndexFields {
     }
   }
 
+  public static void applyConfiguredStateConservation(
+      TaxonProfile profile, IndexRecord record, Map<String, Integer> priorities) {
+    if (profile == null || profile.getConservationStatuses() == null || priorities.isEmpty()) {
+      return;
+    }
+
+    ConservationStatus selected = null;
+    int selectedPriority = -1;
+    for (ConservationStatus status : profile.getConservationStatuses()) {
+      Integer priority = priorities.get(status.getSpeciesListID());
+      if (priority != null && priority > selectedPriority && isNotBlank(status.getStatus())) {
+        selected = status;
+        selectedPriority = priority;
+      }
+    }
+    if (selected != null) {
+      record.getStrings().put(STATE_CONSERVATION, selected.getStatus());
+    }
+  }
+
   private static MultimediaIndexRecord convertToMultimediaRecord(String uuid, Image image) {
     return MultimediaIndexRecord.newBuilder()
         .setId(uuid)
@@ -1063,6 +1089,7 @@ public class IndexRecordTransform implements Serializable, IndexFields {
                         etr,
                         lastLoadDate,
                         lastLoadProcessed);
+                applyConfiguredStateConservation(tpr, doc, conservationStatusListPriorities);
                 c.output(doc);
                 counter.inc();
               } else {

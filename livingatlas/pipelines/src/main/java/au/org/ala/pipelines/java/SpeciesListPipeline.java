@@ -137,7 +137,8 @@ public class SpeciesListPipeline {
                           alaTaxonRecord,
                           speciesListMap,
                           options.getIncludeConservationStatus(),
-                          options.getIncludeInvasiveStatus()))
+                          options.getIncludeInvasiveStatus(),
+                          options.getConservationStatusListPriority()))
               .collect(Collectors.toList());
 
       return profiles.stream()
@@ -152,7 +153,8 @@ public class SpeciesListPipeline {
       ALATaxonRecord alaTaxonRecord,
       Map<String, List<SpeciesListRecord>> speciesListMap,
       boolean includeConservationStatus,
-      boolean includeInvasiveStatus) {
+      boolean includeInvasiveStatus,
+      String conservationStatusListPriority) {
 
     Iterable<SpeciesListRecord> speciesLists =
         speciesListMap.get(alaTaxonRecord.getTaxonConceptID());
@@ -160,7 +162,10 @@ public class SpeciesListPipeline {
     if (speciesLists != null) {
       TaxonProfile.Builder builder =
           SpeciesListUtils.createTaxonProfileBuilder(
-              speciesLists, includeConservationStatus, includeInvasiveStatus);
+              speciesLists,
+              includeConservationStatus,
+              includeInvasiveStatus,
+              conservationStatusListPriority);
       builder.setId(alaTaxonRecord.getId());
       return builder.build();
     } else {

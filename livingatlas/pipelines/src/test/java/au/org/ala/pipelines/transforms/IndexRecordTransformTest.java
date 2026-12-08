@@ -2,15 +2,61 @@ package au.org.ala.pipelines.transforms;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import au.org.ala.pipelines.util.SpeciesListUtils;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import org.gbif.common.shaded.com.fasterxml.jackson.core.JsonProcessingException;
 import org.gbif.common.shaded.com.fasterxml.jackson.dataformat.csv.CsvMapper;
 import org.gbif.dwc.terms.DwcTerm;
+import org.gbif.pipelines.io.avro.ConservationStatus;
 import org.gbif.pipelines.io.avro.IndexRecord;
+import org.gbif.pipelines.io.avro.TaxonProfile;
 import org.junit.jupiter.api.Test;
 
 class IndexRecordTransformTest {
+
+  @Test
+  void configuredStateConservationUsesHighestPriorityIndependentlyOfLocation() {
+    TaxonProfile profile =
+        TaxonProfile.newBuilder()
+            .setId("record-1")
+            .setConservationStatuses(
+                Arrays.asList(
+                    status("dr86", "NT"), status("dr85", "LC"), status("dr574", "VU")))
+            .build();
+    IndexRecord record = newBuilderWithStrings().build();
+
+    IndexRecordTransform.applyConfiguredStateConservation(
+        profile, record, SpeciesListUtils.parseConservationStatusListPriorities("dr85,dr86"));
+
+    assertEquals("NT", record.getStrings().get(IndexFields.STATE_CONSERVATION));
+    assertFalse(record.getStrings().containsKey(IndexFields.COUNTRY_CONSERVATION));
+  }
+
+  @Test
+  void configuredStateConservationFallsBackWhenRecentStatusIsBlank() {
+    TaxonProfile profile =
+        TaxonProfile.newBuilder()
+            .setId("record-1")
+            .setConservationStatuses(Arrays.asList(status("dr85", "LC"), status("dr86", " ")))
+            .build();
+    IndexRecord record = newBuilderWithStrings().build();
+
+    IndexRecordTransform.applyConfiguredStateConservation(
+        profile, record, SpeciesListUtils.parseConservationStatusListPriorities("dr85,dr86"));
+
+    assertEquals("LC", record.getStrings().get(IndexFields.STATE_CONSERVATION));
+  }
+
+  private ConservationStatus status(String listId, String value) {
+    return ConservationStatus.newBuilder()
+        .setSpeciesListID(listId)
+        .setRegion("Vlaanderen")
+        .setStatus(value)
+        .setSourceStatus(null)
+        .build();
+  }
 
   private IndexRecord.Builder newBuilderWithStrings() {
     IndexRecord.Builder b = IndexRecord.newBuilder().setId("someId");

@@ -9,6 +9,7 @@ import au.org.ala.pipelines.transforms.ALAAttributionTransform;
 import au.org.ala.pipelines.transforms.ALASensitiveDataRecordTransform;
 import au.org.ala.pipelines.transforms.ALATaxonomyTransform;
 import au.org.ala.pipelines.transforms.IndexRecordTransform;
+import au.org.ala.pipelines.util.SpeciesListUtils;
 import au.org.ala.pipelines.util.VersionInfo;
 import au.org.ala.utils.ALAFsUtils;
 import au.org.ala.utils.ArchiveUtils;
@@ -376,6 +377,9 @@ public class IndexRecordPipeline {
     }
 
     log.info("Joining avro files...");
+    Map<String, Integer> conservationStatusListPriorities =
+        SpeciesListUtils.parseConservationStatusListPriorities(
+            options.getConservationStatusListPriority());
     // Join all records, convert into string json and IndexRequest for ES
     Function<BasicRecord, IndexRecord> indexRequestFn =
         br -> {
@@ -407,24 +411,28 @@ public class IndexRecordPipeline {
           LocationRecord elr = eventLocationMap.getOrDefault(k, null);
           TemporalRecord etr = eventTemporalMap.getOrDefault(k, null);
 
-          return IndexRecordTransform.createIndexRecord(
-              br,
-              tr,
-              lr,
-              txr,
-              atxr,
-              er,
-              aar,
-              aur,
-              isr,
-              tpr,
-              sr,
-              mr,
-              ecr,
-              elr,
-              etr,
-              lastLoadedDate,
-              lastProcessedDate);
+          IndexRecord record =
+              IndexRecordTransform.createIndexRecord(
+                  br,
+                  tr,
+                  lr,
+                  txr,
+                  atxr,
+                  er,
+                  aar,
+                  aur,
+                  isr,
+                  tpr,
+                  sr,
+                  mr,
+                  ecr,
+                  elr,
+                  etr,
+                  lastLoadedDate,
+                  lastProcessedDate);
+          IndexRecordTransform.applyConfiguredStateConservation(
+              tpr, record, conservationStatusListPriorities);
+          return record;
         };
 
     List<IndexRecord> indexRecords =

@@ -29,6 +29,14 @@ public interface SpeciesLevelPipelineOptions extends InterpretationPipelineOptio
 
   void setIncludeConservationStatus(Boolean includeConservationStatus);
 
+  @Description(
+      "Comma-separated species list IDs whose conservation statuses should be included regardless "
+          + "of their threatened flag, ordered from lowest to highest priority")
+  @Default.String("")
+  String getConservationStatusListPriority();
+
+  void setConservationStatusListPriority(String conservationStatusListPriority);
+
   @Default.Boolean(true)
   Boolean getIncludeInvasiveStatus();
 

@@ -255,7 +255,8 @@ public class IndexRecordPipeline {
             EVENT_TEMPORAL_TAG,
             options.getDatasetId(),
             lastLoadedDate,
-            lastProcessedDate);
+            lastProcessedDate,
+            options.getConservationStatusListPriority());
 
     log.info("Adding step 3: Converting into a json object");
     ParDo.SingleOutput<KV<String, CoGbkResult>, IndexRecord> alaSolrDoFn =
