@@ -33,7 +33,11 @@
 
     <!-- Tools-->
     <commons-configuration.version>1.6</commons-configuration.version>
-    <netty-all.version>4.1.100.Final</netty-all.version>
+    <netty-all.version>4.1.142.Final</netty-all.version>
+    <!-- Security fixes for transitive dependencies of the shaded jar (same major/minor line) -->
+    <avro.version>1.11.5</avro.version>
+    <commons-collections.version>3.2.2</commons-collections.version>
+    <postgresql.version>42.7.15</postgresql.version>
     <streamex.version>0.7.2</streamex.version>
     <jcommander.version>1.78</jcommander.version>
     <layers-store.version>2.0.3</layers-store.version>
@@ -218,6 +222,23 @@
       </plugin>
     </plugins>
   </build>
+
+  <dependencyManagement>
+    <dependencies>
+      <!-- via commons-configuration 1.6 (3.2.1: CVE-2015-7501) -->
+      <dependency>
+        <groupId>commons-collections</groupId>
+        <artifactId>commons-collections</artifactId>
+        <version>${commons-collections.version}</version>
+      </dependency>
+      <!-- via layers-store 2.0.3 (42.1.4: CVE-2024-1597) -->
+      <dependency>
+        <groupId>org.postgresql</groupId>
+        <artifactId>postgresql</artifactId>
+        <version>${postgresql.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
 
   <dependencies>
     <dependency>
