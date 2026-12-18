@@ -177,7 +177,7 @@
         <pipelines.lucene.version>8.6.2</pipelines.lucene.version>
         <apache.httpcomponents.version>4.4.12</apache.httpcomponents.version>
 
-        <jackson.version>2.16.1</jackson.version>
+        <jackson.version>2.18.11</jackson.version>
         <snake-yaml-version>2.2</snake-yaml-version>
 
         <retrofit.version>2.9.0</retrofit.version>
